@@ -87,6 +87,16 @@ selectivity_server <- function(input, output, session, rv, r) {
             ds <- tryCatch(suppressWarnings(dome_sens_flicc(run$fit, gear = tgt, rsd = rsd)),
                            error = function(e) { ds_err <<- conditionMessage(e); NULL })
           })
+          if (!is.null(ds)) {
+            # failed fits stay in the table (marked), but not in the range, the dAIC baseline or the plots
+            ok <- !vapply(as.character(ds$table$scenario), function(s) fit_failed(ds$fits[[s]]), logical(1))
+            ds$table$ok <- ok & is.finite(ds$table$AIC) & is.finite(ds$table$SPR_last)
+            ds$table$dAIC <- daic_ok(ds$table$AIC, ds$table$ok, digits = 2)
+            if (!any(ds$table$ok)) {
+              ds_err <- "None of the dome-strength fits converged, so no SPR range can be given."
+              ds <- NULL
+            }
+          }
         }
       }
     }
@@ -127,8 +137,13 @@ selectivity_server <- function(input, output, session, rv, r) {
   output$sc_plain <- renderUI({
     t <- rv$tests$sel
     if (is.null(t$ds)) return(NULL)
-    sp <- t$ds$table$SPR_last
-    div(class = "infobox", sprintf("SPR for the last year ranges from %.3f to %.3f depending on how strongly large fish are assumed to be missed. If the data cannot tell these apart, report the range.", min(sp), max(sp)))
+    tab <- t$ds$table
+    sp <- tab$SPR_last[tab$ok]
+    n_fail <- sum(!tab$ok)
+    div(class = "infobox",
+      sprintf("SPR for the last year ranges from %.3f to %.3f depending on how strongly large fish are assumed to be missed. If the data cannot tell these apart, report the range.", min(sp), max(sp)),
+      if (n_fail) tags$p(class = "note", sprintf("%d dome level%s did not converge and %s left out of the range, the dAIC and the plots (marked in the table).",
+                                                 n_fail, if (n_fail > 1) "s" else "", if (n_fail > 1) "are" else "is")))
   })
 
   rplot("sc_plot", {
@@ -151,13 +166,22 @@ selectivity_server <- function(input, output, session, rv, r) {
   sc_ds_df <- function() {
     t <- rv$tests$sel; shiny::req(t$ds)
     d <- t$ds$table
-    data.frame(Scenario = d$scenario, `Right-hand spread` = d$rsd, AIC = d$AIC, dAIC = d$dAIC,
+    data.frame(Scenario = d$scenario, `Right-hand spread` = d$rsd,
+               Converged = ifelse(d$ok, "yes", "no (left out)"),
+               AIC = d$AIC, dAIC = d$dAIC,
                `Last-year SPR` = d$SPR_last, Fspr = d$Fspr, check.names = FALSE)
   }
   output$sc_ds_table <- renderTable(sc_ds_df(), digits = 3)
   csv_dl(output, "dl_sc_ds", sc_ds_df, function() paste0(run_tag(rv), "_dome_strength_check"))
-  rplot("sc_ds_sel", { t <- rv$tests$sel; shiny::req(t$ds); add_subtitle(plot_dome_sens(t$ds), paste("Gear:", gear_label(t$gear))) })
-  rplot("sc_ds_spr", { t <- rv$tests$sel; shiny::req(t$ds); add_subtitle(plot_dome_sens(t$ds, "spr", ci = TRUE), paste("Gear:", gear_label(t$gear))) })
+  # the plots show converged fits only
+  ds_ok <- function(ds) {
+    keep <- ds$table$ok
+    ds$fits <- ds$fits[as.character(ds$table$scenario[keep])]
+    ds$table <- ds$table[keep, , drop = FALSE]
+    ds
+  }
+  rplot("sc_ds_sel", { t <- rv$tests$sel; shiny::req(t$ds); add_subtitle(plot_dome_sens(ds_ok(t$ds)), paste("Gear:", gear_label(t$gear))) })
+  rplot("sc_ds_spr", { t <- rv$tests$sel; shiny::req(t$ds); add_subtitle(plot_dome_sens(ds_ok(t$ds), "spr", ci = TRUE), paste("Gear:", gear_label(t$gear))) })
 
   observeEvent(input$sc_apply, {
     t <- rv$tests$sel; shiny::req(t)

@@ -62,10 +62,11 @@ compare_server <- function(input, output, session, rv, r) {
     keys <- vapply(rv$runs, run_group_key, character(1))
     grp <- match(keys, unique(keys))
     aic <- fs$AIC
+    ok <- !vapply(rv$runs, function(x) fit_failed(x$fit), logical(1))
     daic <- rep(NA_real_, length(aic))
     for (g in unique(grp)) {
       ix <- which(grp == g)
-      if (length(ix) > 1) daic[ix] <- round(aic[ix] - min(aic[ix], na.rm = TRUE), 1)
+      if (length(ix) > 1) daic[ix] <- daic_ok(aic[ix], ok[ix])
     }
     data.frame(
       Run = paste0(fs$run, ifelse(seq_len(nrow(fs)) == rv$cur, " (shown)", "")),

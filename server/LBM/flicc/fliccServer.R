@@ -47,11 +47,13 @@ flicc_nav_server <- function(input, output, session, rv, r) {
         cls <- paste("flicc-nav-item",
                      if (identical(v, cur)) "is-current",
                      if (steps$needs_run[i] && !has_run) "is-locked")
+        # the whole label is one tagList: a third unnamed argument would be read as the icon
         actionLink(fns(paste0("nav_", v)), class = cls,
-          tags$span(class = "flicc-nav-num", steps$num[i]),
-          tags$span(class = "flicc-nav-label", steps$label[i],
-                    if (steps$required[i]) tags$span(class = "flicc-req", " *")),
-          if (isTRUE(done[v])) tags$span(class = "flicc-nav-done", `aria-label` = "done", "✓"))
+          label = tagList(
+            tags$span(class = "flicc-nav-num", steps$num[i]),
+            tags$span(class = "flicc-nav-label", steps$label[i],
+                      if (steps$required[i]) tags$span(class = "flicc-req", " *")),
+            if (isTRUE(done[v])) tags$span(class = "flicc-nav-done", `aria-label` = "done", "\u2713")))
       }))
   })
 

@@ -342,15 +342,35 @@ do_tests <- function(run, specs, label = "Refitting.") {
 }
 
 # Summary table of a list of fits: convergence, SPR with interval, change from the first fit
+# A fit counts as failed when FLicc rates its convergence "fail" (or the optimiser
+# reported a problem and no rating is available), or it has no usable AIC or SPR.
+# Failed fits are kept in tables but never used for ranges or as the dAIC baseline.
+fit_failed <- function(f) {
+  if (is.null(f) || is.null(f$report)) return(TRUE)
+  tier <- tryCatch(f$diagnostics$conv_tier, error = function(e) NULL)
+  if (!is.null(tier) && !is.na(tier)) return(identical(tier, "fail"))
+  code <- tryCatch(as.integer(f$opt$convergence), error = function(e) NA_integer_)
+  !identical(code, 0L)
+}
+
+# dAIC from the best converged value; failed rows (ok = FALSE) get NA
+daic_ok <- function(aic, ok, digits = 1) {
+  ok <- ok & is.finite(aic)
+  out <- rep(NA_real_, length(aic))
+  if (any(ok)) out[ok] <- round(aic[ok] - min(aic[ok]), digits)
+  out
+}
+
 summ_table <- function(fits, spr = 40, aic = TRUE) {
   fs <- fits_summary(fits, spr = spr)
+  ok <- !vapply(fits[fs$run], fit_failed, logical(1))
   out <- data.frame(Run = fs$run, Convergence = fs$conv,
                     `Last-year SPR (95% interval)` = sprintf("%.3f (%.3f to %.3f)", fs$SPR, fs$lwr, fs$upr),
                     `Change from main` = round(fs$SPR - fs$SPR[1], 3),
                     check.names = FALSE, stringsAsFactors = FALSE)
   if (aic) {
     out$AIC <- fs$AIC
-    out$dAIC <- round(fs$AIC - min(fs$AIC, na.rm = TRUE), 1)
+    out$dAIC <- daic_ok(fs$AIC, ok)
   }
   out
 }
